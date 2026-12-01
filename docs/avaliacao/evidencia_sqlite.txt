@@ -1,0 +1,8 @@
+test_content (test_database_stdlib.DatabaseTests.test_content) ... ok
+test_incomplete (test_database_stdlib.DatabaseTests.test_incomplete) ... ok
+test_progress (test_database_stdlib.DatabaseTests.test_progress) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.006s
+
+OK

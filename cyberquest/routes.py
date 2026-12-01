@@ -1,0 +1,57 @@
+from flask import Blueprint,render_template,request,g,redirect,url_for,abort
+from .db import connect
+from .services import jogo,progresso
+bp=Blueprint('web',__name__)
+@bp.get('/')
+def home(): return render_template('index.html')
+@bp.get('/tutorial')
+def tutorial(): return render_template('tutorial.html')
+@bp.get('/fases')
+def fases():
+    rows=progresso.phases(g.player)
+    active=connect().execute("SELECT * FROM tentativa WHERE jogador_id=? AND estado='ativa'",(g.player,)).fetchone()
+    return render_template('fases.html',phases=rows,total=sum(r['melhor_pontuacao'] for r in rows),active=active)
+@bp.post('/fases/<int:phase>/iniciar')
+def start(phase): return redirect(url_for('web.game',tid=jogo.start(g.player,phase)),303)
+@bp.get('/jogo/<int:tid>')
+def game(tid):
+    t=jogo.owned(g.player,tid)
+    if t['estado']=='concluida': return redirect(url_for('web.result',tid=tid))
+    if t['estado']!='ativa': abort(409)
+    q=jogo.current(t)
+    options=connect().execute('SELECT id,ordem,texto FROM alternativa WHERE desafio_id=? ORDER BY ordem',(q['id'],)).fetchall()
+    return render_template('desafio.html',t=t,q=q,options=options,score=jogo.score(tid))
+@bp.post('/jogo/<int:tid>/responder')
+def respond(tid):
+    q=request.form.get('challenge',type=int); a=request.form.get('option',type=int)
+    if q is None or a is None: abort(400)
+    jogo.answer(g.player,tid,q,a)
+    return redirect(url_for('web.feedback',tid=tid,qid=q),303)
+@bp.get('/jogo/<int:tid>/feedback/<int:qid>')
+def feedback(tid,qid):
+    t=jogo.owned(g.player,tid)
+    r=connect().execute('SELECT d.*,a.correta,a.texto AS escolhida,c.texto AS esperada FROM resposta r JOIN desafio d ON d.id=r.desafio_id JOIN alternativa a ON a.id=r.alternativa_id JOIN alternativa c ON c.desafio_id=d.id AND c.correta=1 WHERE r.tentativa_id=? AND r.desafio_id=?',(tid,qid)).fetchone()
+    if not r: abort(404)
+    return render_template('feedback.html',t=t,r=r,score=jogo.score(tid))
+@bp.get('/jogo/<int:tid>/sair')
+def leave(tid): return render_template('confirmar.html',t=jogo.owned(g.player,tid),reset=False)
+@bp.post('/jogo/<int:tid>/abandonar')
+def abandon(tid):
+    if request.form.get('confirm')!='sim': abort(400)
+    jogo.abandon(g.player,tid); return redirect(url_for('web.fases'),303)
+@bp.get('/resultado/<int:tid>')
+def result(tid):
+    t=jogo.owned(g.player,tid)
+    r=connect().execute('SELECT * FROM resultado WHERE tentativa_id=?',(tid,)).fetchone()
+    if not r: abort(409)
+    return render_template('resultado.html',t=t,r=r)
+@bp.get('/historico')
+def history(): return render_template('historico.html',rows=progresso.history(g.player))
+@bp.get('/materiais')
+def materials(): return render_template('materiais.html')
+@bp.get('/progresso/reiniciar')
+def confirm_reset(): return render_template('confirmar.html',reset=True)
+@bp.post('/progresso/reiniciar')
+def reset():
+    if request.form.get('confirm')!='sim': abort(400)
+    progresso.reset(g.player); return redirect(url_for('web.fases'),303)
